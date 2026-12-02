@@ -14,6 +14,7 @@ mod plugin;
 mod report;
 mod runtime;
 mod script;
+mod serve;
 
 use clap::Parser;
 use std::process::ExitCode;

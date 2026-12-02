@@ -189,6 +189,25 @@ enum Commands {
         #[arg(value_enum)]
         shell: Shell,
     },
+
+    /// Start an HTTP CI/CD trigger server
+    Serve {
+        /// Address to bind to
+        #[arg(long, default_value = "127.0.0.1")]
+        host: String,
+
+        /// Port to listen on
+        #[arg(long, default_value_t = 8080)]
+        port: u16,
+
+        /// Maximum number of queued runs before returning 429
+        #[arg(long, default_value_t = 32)]
+        max_queue: usize,
+
+        /// Maximum number of runs to retain in history
+        #[arg(long, default_value_t = 100)]
+        max_history: usize,
+    },
 }
 
 pub fn dispatch(cli: Cli) -> Result<()> {
@@ -314,6 +333,20 @@ pub fn dispatch(cli: Cli) -> Result<()> {
             );
             Ok(())
         }
+        Commands::Serve {
+            host,
+            port,
+            max_queue,
+            max_history,
+        } => crate::serve::run(crate::serve::ServeOptions {
+            host,
+            port,
+            max_queue,
+            max_history,
+            file,
+            cwd: base,
+            profile,
+        }),
     }
 }
 
@@ -327,5 +360,71 @@ fn load(file: Option<&std::path::Path>, base: &std::path::Path) -> Result<Discov
     match file {
         Some(path) => loader::open(path),
         None => loader::discover(base),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn serve_command_uses_expected_defaults() {
+        let cli = Cli::try_parse_from(["shlane", "serve"]).expect("parse serve defaults");
+        match cli.command {
+            Commands::Serve {
+                host,
+                port,
+                max_queue,
+                max_history,
+            } => {
+                assert_eq!(host, "127.0.0.1");
+                assert_eq!(port, 8080);
+                assert_eq!(max_queue, 32);
+                assert_eq!(max_history, 100);
+            }
+            _ => panic!("expected Commands::Serve"),
+        }
+    }
+
+    #[test]
+    fn serve_command_parses_custom_flags_and_global_options() {
+        let cli = Cli::try_parse_from([
+            "shlane",
+            "-f",
+            "custom.yaml",
+            "-C",
+            "/tmp/work",
+            "--env",
+            "prod",
+            "serve",
+            "--host",
+            "0.0.0.0",
+            "--port",
+            "9090",
+            "--max-queue",
+            "16",
+            "--max-history",
+            "50",
+        ])
+        .expect("parse custom serve flags");
+
+        assert_eq!(cli.file, Some(PathBuf::from("custom.yaml")));
+        assert_eq!(cli.cwd, Some(PathBuf::from("/tmp/work")));
+        assert_eq!(cli.env.as_deref(), Some("prod"));
+
+        match cli.command {
+            Commands::Serve {
+                host,
+                port,
+                max_queue,
+                max_history,
+            } => {
+                assert_eq!(host, "0.0.0.0");
+                assert_eq!(port, 9090);
+                assert_eq!(max_queue, 16);
+                assert_eq!(max_history, 50);
+            }
+            _ => panic!("expected Commands::Serve"),
+        }
     }
 }
